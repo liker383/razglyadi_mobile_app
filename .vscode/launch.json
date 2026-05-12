@@ -1,0 +1,25 @@
+// {
+//   "version": "0.2.0",
+//   "configurations": [
+//     {
+//       "name": "Flutter Web (Chrome)",
+//       "request": "launch",
+//       "type": "dart",
+//       "deviceId": "chrome",
+//       "args": [
+//         "--dart-define=API_BASE_URL=https://razglyadi.polyakov38.ru"
+//       ]
+//     },
+//     {
+//       "name": "Flutter Web (Chrome, CORS disabled)",
+//       "request": "launch",
+//       "type": "dart",
+//       "deviceId": "chrome",
+//       "args": [
+//         "--dart-define=API_BASE_URL=https://razglyadi.polyakov38.ru",
+//         "--web-browser-flag=--disable-web-security",
+//         "--web-browser-flag=--user-data-dir=/tmp/razglyadi_chrome_debug"
+//       ]
+//     }
+//   ]
+// }

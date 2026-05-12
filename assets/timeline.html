@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vis Timeline</title>
+
+    <!-- Vis Timeline CSS & JS from CDN -->
+    <link href="https://unpkg.com/vis-timeline@latest/styles/vis-timeline-graph2d.min.css" rel="stylesheet" />
+    <script src="https://unpkg.com/vis-timeline@latest/standalone/umd/vis-timeline-graph2d.min.js"></script>
+
+    <style>
+        body {
+            font-family: sans-serif;
+            background: #1a1a1a;
+            color: #fff;
+            margin: 0;
+            padding: 0;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        #timeline-container {
+            height: 100%;
+            width: 100%;
+            background: #222;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+
+        #timeline {
+            width: 100%;
+            height: 100%;
+        }
+
+        .vis-item .vis-item-content {
+            font-size: 0.85em;
+            color: #fff;
+        }
+
+        .vis-item.recording-item {
+            background-color: rgba(0, 150, 255, 0.5) !important;
+            border: 1px solid !important;
+            border-color: rgba(0, 150, 255, 0.8) !important;
+        }
+
+        .vis-item.motion-event {
+            background-color: rgba(0, 255, 0, 0.3) !important;
+            border: 1px solid !important;
+            border-color: rgba(0, 255, 0, 0.4) !important;
+        }
+
+        /* Убираем подсветку при выборе элементов */
+        .vis-item.vis-selected.recording-item {
+            background-color: rgba(0, 150, 255, 0.5) !important;
+            border-color: rgba(0, 150, 255, 0.8) !important;
+        }
+
+        .vis-item.vis-selected.motion-event {
+            background-color: rgba(0, 255, 0, 0.3) !important;
+            border-color: rgba(0, 255, 0, 0.4) !important;
+        }
+
+        /* Скрываем столбец с метками групп */
+        .vis-labelset {
+            display: none !important;
+        }
+
+        /* Делаем панель контента на всю ширину */
+        .vis-timeline .vis-panel.vis-center,
+        .vis-timeline .vis-panel.vis-top,
+        .vis-timeline .vis-panel.vis-bottom {
+            left: 0 !important;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="timeline-container">
+        <div id="timeline"></div>
+    </div>
+
+    <script>
+        let timeline = null;
+        const timelineContainer = document.getElementById('timeline');
+        const playheadId = 'playhead';
+
+        // Initialize empty timeline
+        function initTimeline() {
+            const items = new vis.DataSet([]);
+
+            // Создаём группы для разделения записей и событий на отдельные строки
+            const groups = new vis.DataSet([
+                { id: 'recordings', content: 'Записи', className: 'timeline-group-recordings' },
+                { id: 'motion', content: 'Движение', className: 'timeline-group-motion' },
+                // Резервируем группу для будущей аналитики
+                { id: 'analytics', content: 'Аналитика', className: 'timeline-group-analytics', visible: false }
+            ]);
+
+            timeline = new vis.Timeline(timelineContainer, items, groups, {
+                start: new Date(Date.now() - 2 * 3600 * 1000),  // 2 часа назад
+                end: new Date(),  // Текущий момент (как у Алексея)
+                showCurrentTime: true,
+                zoomMin: 10 * 60 * 1000,  // 10 minutes
+                zoomMax: 48 * 60 * 60 * 1000,  // 48 hours
+                stack: false,  // Автоматически располагать элементы чтобы не перекрывались
+                margin: { item: { horizontal: 5, vertical: 5 } },
+                orientation: 'top',  // Временная шкала сверху
+                zoomable: true,
+                moveable: true,
+                // Оптимизация для производительности
+                throttleRedraw: 30,  // Обновлять максимум каждые 30ms
+                verticalScroll: false,
+                horizontalScroll: true,
+                zoomFriction: 5,  // Плавность зума
+                // Скрываем метки групп (столбец слева)
+                showMajorLabels: true,  // Оставляем временные метки
+                showMinorLabels: true,
+                groupOrder: 'id',  // Порядок групп
+            });
+
+            // Add playhead (current time marker)
+            timeline.addCustomTime(new Date(), playheadId);
+
+            // Handle item clicks
+            timeline.on('click', (props) => {
+                if (props.item && props.item.startsWith('rec-')) {
+                    const clickTs = Math.floor(props.time.getTime() / 1000);
+                    // Send message to Flutter
+                    if (window.FlutterChannel) {
+                        window.FlutterChannel.postMessage(JSON.stringify({
+                            type: 'timeSelected',
+                            timestamp: clickTs
+                        }));
+                    }
+                }
+            });
+        }
+
+        // Update timeline data from Flutter
+        function updateTimeline(data) {
+            if (!timeline) return;
+
+            const recordings = data.recordings || [];
+            const motionEvents = data.motionEvents || [];
+
+            const recordingItems = recordings.map((r, i) => ({
+                id: `rec-${i}`,
+                content: `📹 ${new Date(r.start * 1000).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`,
+                start: new Date(r.start * 1000),
+                end: new Date(r.end * 1000),
+                type: 'range',
+                className: 'recording-item',
+                group: 'recordings',  // Записи в отдельной группе
+            }));
+
+            const motionItems = motionEvents.map((e, i) => ({
+                id: `motion-${i}`,
+                content: '⚡',  // Добавили иконку для движения
+                start: new Date(e.start * 1000),
+                end: new Date(e.end * 1000),
+                type: 'range',
+                className: 'motion-event',
+                group: 'motion',  // События движения в отдельной группе
+            }));
+
+            // Оптимизация: обновляем только если данные изменились
+            const items = new vis.DataSet([...recordingItems, ...motionItems]);
+
+            // Используем более эффективный метод обновления
+            timeline.setItems(items);
+        }
+
+        // Update playhead position (оптимизировано с throttle)
+        let lastPlayheadUpdate = 0;
+        function updatePlayhead(timestamp) {
+            if (!timeline) return;
+
+            // Throttle: обновлять максимум раз в 100ms
+            const now = Date.now();
+            if (now - lastPlayheadUpdate < 100) return;
+            lastPlayheadUpdate = now;
+
+            const date = new Date(timestamp * 1000);
+            timeline.setCustomTime(date, playheadId);
+        }
+
+        // Initialize on load
+        initTimeline();
+
+        // Make functions available to Flutter
+        window.updateTimeline = updateTimeline;
+        window.updatePlayhead = updatePlayhead;
+    </script>
+</body>
+
+</html>
